@@ -1,0 +1,7 @@
+Package {
+    name: "mermaid_blood"
+    src: "src"
+    caps: []
+    deps: [Dep { name: "napi", source: .Path { path: "./napi" }, allow_ffi: true }, Dep { name: "mermaid", source: .Blood }, Dep { name: "color", source: .Blood }]
+    ffi: Ffi { symbols: ["blood_napi_cb_*", "napi_register_module_v1", "node_api_*"] }
+}

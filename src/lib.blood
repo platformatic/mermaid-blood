@@ -1,0 +1,166 @@
+// Node.js bindings for Blood's `mermaid` package. The JavaScript API in
+// `index.js` wraps these exports: it validates options, fills in defaults and
+// turns a failed `Outcome` into a thrown error.
+namespace mermaid_blood
+
+/// What JavaScript passes for every call. Colors are `0xRRGGBBAA` words.
+@derive(napi.Object)
+pub struct Options {
+    pub dark: bool,
+    pub bare: bool,
+    pub max_width: f64,
+    pub font_size: f64,
+    pub padding: f64,
+    pub node_spacing: f64,
+    pub rank_spacing: f64,
+    pub wrap_width: f64,
+    pub auto_turn: bool,
+    pub max_input_bytes: u32,
+    pub max_nodes: u32,
+    pub max_edges: u32,
+    pub text: Option<u32>,
+    pub background: Option<u32>,
+    pub node_fill: Option<u32>,
+    pub node_border: Option<u32>,
+    pub line: Option<u32>,
+}
+
+/// The result of a call. When `ok` is false, `code`, `message`, `line` and
+/// `column` describe the error and the other fields are empty.
+@derive(napi.Object)
+pub struct Outcome {
+    pub ok: bool,
+    pub svg: str,
+    pub kind: str,
+    pub width: f64,
+    pub height: f64,
+    pub code: str,
+    pub message: str,
+    pub line: u32,
+    pub column: u32,
+}
+
+fn pick(over: Option<u32>, base: color.Rgba) -> color.Rgba {
+    match over {
+        Option.Some { value } => color.from_rgba_u32(value),
+        Option.None => base,
+    }
+}
+
+fn style_of(o: Options) -> mermaid.Style {
+    let base = if o.dark { mermaid.Style.dark() } else { mermaid.Style.light() };
+    let scale = o.font_size / 12.0
+    mermaid.Style {
+        text: pick(o.text, base.text),
+        muted: base.muted,
+        surface: pick(o.background, base.surface),
+        surface_border: base.surface_border,
+        node_fill: pick(o.node_fill, base.node_fill),
+        node_border: pick(o.node_border, base.node_border),
+        line: pick(o.line, base.line),
+        cluster_fill: base.cluster_fill,
+        cluster_border: base.cluster_border,
+        label_bg: base.label_bg,
+        font_pt: o.font_size.to_f32(),
+        edge_font_pt: (11.0 * scale).to_f32(),
+        title_font_pt: (14.0 * scale).to_f32(),
+        max_width: o.max_width.to_f32(),
+        auto_turn: o.auto_turn,
+        padding: o.padding.to_f32(),
+        node_spacing: o.node_spacing.to_f32(),
+        rank_spacing: o.rank_spacing.to_f32(),
+        wrap_width: o.wrap_width.to_f32(),
+        limits: mermaid.Limits {
+            max_input_bytes: o.max_input_bytes.to_u64(),
+            max_nodes: o.max_nodes,
+            max_edges: o.max_edges,
+        },
+    }
+}
+
+fn kind_name(kind: mermaid.DiagramKind) -> str {
+    match kind {
+        mermaid.DiagramKind.Flowchart => "flowchart",
+        mermaid.DiagramKind.Sequence => "sequence",
+        mermaid.DiagramKind.State => "state",
+        mermaid.DiagramKind.Pie => "pie",
+        mermaid.DiagramKind.Class => "class",
+    }
+}
+
+fn limit_name(kind: mermaid.LimitKind) -> str {
+    match kind {
+        mermaid.LimitKind.InputBytes => "input bytes",
+        mermaid.LimitKind.Nodes => "nodes",
+        mermaid.LimitKind.Edges => "edges",
+        mermaid.LimitKind.Subgraphs => "subgraphs",
+        mermaid.LimitKind.Depth => "nesting depth",
+        mermaid.LimitKind.Dummies => "layout helper nodes",
+        mermaid.LimitKind.Labels => "label text",
+        mermaid.LimitKind.Classes => "style classes",
+        mermaid.LimitKind.Canvas => "canvas size",
+    }
+}
+
+fn failed(e: mermaid.Error) -> Outcome {
+    let line = e.line()
+    let column = e.col()
+    let code: str = "ERR_MERMAID_SYNTAX"
+    let message: str = ""
+    match e {
+        mermaid.Error.Empty => {
+            code = "ERR_MERMAID_EMPTY"
+            message = "the diagram source is empty"
+        },
+        mermaid.Error.UnsupportedDiagram { header, .. } => {
+            code = "ERR_MERMAID_UNSUPPORTED"
+            message = "unsupported diagram type: ${header}"
+        },
+        mermaid.Error.Syntax { message: text, .. } => {
+            message = text.clone()
+        },
+        mermaid.Error.LimitExceeded { kind, limit, .. } => {
+            code = "ERR_MERMAID_LIMIT"
+            message = "the diagram exceeds the limit of ${limit} ${limit_name(kind)}"
+        },
+    }
+    Outcome { ok: false, svg: "", kind: "", width: 0.0, height: 0.0, code, message, line, column }
+}
+
+fn draw(src: str, o: Options) -> Outcome fails { mermaid.Error } {
+    let style = style_of(o)
+    let diagram = mermaid.parse_with_limits(src, style.limits)?
+    let kind = kind_name(diagram.kind())
+    let scene = mermaid.layout(diagram, style)?
+    let width = scene.width.to_f64()
+    let height = scene.height.to_f64()
+    let svg = if o.bare { mermaid.to_svg_bare(scene, style) } else { mermaid.to_svg(scene, style) };
+    Outcome { ok: true, svg, kind, width, height, code: "", message: "", line: 0u32, column: 0u32 }
+}
+
+/// Parses, lays out and renders a diagram.
+@derive(napi.Export)
+pub fn render(src: str, o: Options) -> Outcome {
+    try { draw(src, o)? } catch { e => failed(e) }
+}
+
+fn kind_of(src: str, o: Options) -> Outcome fails { mermaid.Error } {
+    let style = style_of(o)
+    let diagram = mermaid.parse_with_limits(src, style.limits)?
+    Outcome { ok: true, svg: "", kind: kind_name(diagram.kind()), width: 0.0, height: 0.0, code: "", message: "", line: 0u32, column: 0u32 }
+}
+
+/// Parses a diagram without drawing it and reports its kind.
+@derive(napi.Export)
+pub fn parse(src: str, o: Options) -> Outcome {
+    try { kind_of(src, o)? } catch { e => failed(e) }
+}
+
+/// Whether a partial source is far enough along to be worth drawing.
+@derive(napi.Export)
+pub fn may_draw(src: str) -> bool {
+    mermaid.may_draw(src)
+}
+
+@export("node_api_module_get_api_version_v1")
+pub fn api_version() -> i32 { 8 }
