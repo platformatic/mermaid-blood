@@ -1,6 +1,6 @@
 {
   "name": "mermaid-blood",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Mermaid diagrams to SVG for Node.js without a browser, powered by Blood's mermaid package",
   "license": "MIT",
   "repository": {
