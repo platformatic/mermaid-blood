@@ -85,6 +85,15 @@ export declare function renderDetailed(source: string, options?: RenderOptions):
 /** Parses Mermaid source without drawing it and returns its diagram type. */
 export declare function detect(source: string, options?: DetectOptions): DiagramKind
 
+/** Like `render`, on a thread of the libuv pool. Errors reject the promise. */
+export declare function renderAsync(source: string, options?: RenderOptions): Promise<string>
+
+/** Like `renderDetailed`, on a thread of the libuv pool. Errors reject the promise. */
+export declare function renderDetailedAsync(source: string, options?: RenderOptions): Promise<RenderResult>
+
+/** Like `detect`, on a thread of the libuv pool. Errors reject the promise. */
+export declare function detectAsync(source: string, options?: DetectOptions): Promise<DiagramKind>
+
 /**
  * A cheap check for live previews: whether source that is still being typed
  * or streamed has a complete header of a supported diagram type. Empty and

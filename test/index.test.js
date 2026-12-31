@@ -3,7 +3,9 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
-const { render, renderDetailed, detect, mayDraw, MermaidError, KINDS } = require('..')
+const {
+  render, renderDetailed, detect, renderAsync, renderDetailedAsync, detectAsync, mayDraw, MermaidError, KINDS
+} = require('..')
 
 // The text of every label in an SVG, entities decoded.
 function labels (svg) {
@@ -183,4 +185,41 @@ test('the same input gives the same output, and many calls do not leak into each
     assert.throws(() => render('nope'), MermaidError)
     assert.equal(render(SOURCES.sequence.source), first)
   }
+})
+
+test('the asynchronous functions give the same results as the synchronous ones', async () => {
+  const source = 'flowchart TD\n  A[Start] --> B{Ok?}\n  B -->|yes| C[Done]\n  B -->|no| A'
+  const options = { theme: 'dark', bare: true, colors: { nodeFill: '#f00' }, limits: { maxNodes: 50 } }
+  assert.equal(await renderAsync(source), render(source))
+  assert.equal(await renderAsync(source, options), render(source, options))
+  assert.deepEqual(await renderDetailedAsync(source, options), renderDetailed(source, options))
+  assert.equal(await detectAsync('sequenceDiagram\n  A->>B: hi'), 'sequence')
+})
+
+test('asynchronous calls return before the work is done and can overlap', async () => {
+  const sources = Array.from({ length: 32 }, (_, i) => `flowchart TD\n  A${i}[Node ${i}] --> B${i}`)
+  let ticks = 0
+  const pending = Promise.all(sources.map((source) => renderAsync(source)))
+  setImmediate(() => ticks++)
+  const results = await pending
+  assert.equal(ticks, 1)
+  results.forEach((svg, i) => assert.equal(svg, render(sources[i])))
+})
+
+test('the asynchronous functions reject where the synchronous ones throw', async () => {
+  await assert.rejects(renderAsync('flowchart TD\nA-->B\nB--'), (err) => {
+    assert.ok(err instanceof MermaidError)
+    assert.equal(err.code, 'ERR_MERMAID_SYNTAX')
+    assert.equal(err.line, 3)
+    assert.equal(err.column, 2)
+    assert.match(err.message, /\(line 3, column 2\)$/)
+    return true
+  })
+  await assert.rejects(renderDetailedAsync(''), { name: 'MermaidError', code: 'ERR_MERMAID_EMPTY', line: 1, column: 1 })
+  await assert.rejects(detectAsync('gantt\n a'), { code: 'ERR_MERMAID_UNSUPPORTED', message: /gantt/ })
+  await assert.rejects(renderAsync('graph TD\nA-->B', { limits: { maxInputBytes: 5 } }), { code: 'ERR_MERMAID_LIMIT' })
+  // Bad arguments reject too, instead of throwing from the call.
+  await assert.rejects(renderAsync(), { name: 'TypeError', message: 'source must be a string' })
+  await assert.rejects(renderAsync('graph TD\nA', { theme: 'blue' }), TypeError)
+  await assert.rejects(detectAsync(1), TypeError)
 })

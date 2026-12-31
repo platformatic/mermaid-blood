@@ -7,14 +7,14 @@ const KINDS = ['flowchart', 'sequence', 'state', 'pie', 'class']
 const COLORS = ['text', 'background', 'nodeFill', 'nodeBorder', 'line']
 
 class MermaidError extends Error {
-  constructor (outcome) {
-    const where = outcome.line > 0 ? ` (line ${outcome.line}, column ${outcome.column})` : ''
-    super(outcome.message + where)
+  constructor (code, message) {
+    super(message)
     this.name = 'MermaidError'
-    this.code = outcome.code
+    this.code = code
     // 1-based; 0 when the error has no position.
-    this.line = outcome.line
-    this.column = outcome.column
+    const where = / \(line (\d+), column (\d+)\)$/.exec(message)
+    this.line = where ? Number(where[1]) : 0
+    this.column = where ? Number(where[2]) : 0
   }
 }
 
@@ -101,30 +101,61 @@ function nativeOptions (options) {
   }
 }
 
-function checked (outcome) {
-  if (!outcome.ok) throw new MermaidError(outcome)
-  return outcome
+// Native failures carry a code and a message; see src/lib.blood.
+function failed (err) {
+  if (typeof err.code !== 'string' || !err.code.startsWith('ERR_MERMAID_')) return err
+  return new MermaidError(err.code, err.message)
 }
 
-function renderDetailed (source, options) {
+// Runs a native call, synchronous or not, and turns its failure into a MermaidError.
+function run (call, finish) {
+  let result
+  try {
+    result = call()
+  } catch (err) {
+    throw failed(err)
+  }
+  if (!(result instanceof Promise)) return finish(result)
+  return result.then(finish, (err) => { throw failed(err) })
+}
+
+const same = (value) => value
+const svgOf = (drawn) => drawn.svg
+
+function renderWith (native, finish, source, options) {
   textOf('source', source)
-  const { svg, kind, width, height } = checked(binding.render(source, nativeOptions(options)))
-  return { svg, kind, width, height }
+  options = nativeOptions(options)
+  return run(() => native(source, options), finish)
 }
 
-function render (source, options) {
-  return renderDetailed(source, options).svg
-}
-
-function detect (source, options) {
+function detectWith (native, source, options) {
   textOf('source', source)
-  options = objectOf('options', options)
-  return checked(binding.parse(source, nativeOptions({ limits: options.limits }))).kind
+  options = nativeOptions({ limits: objectOf('options', options).limits })
+  return run(() => native(source, options), same)
 }
+
+const render = (source, options) => renderWith(binding.render, svgOf, source, options)
+const renderDetailed = (source, options) => renderWith(binding.render, same, source, options)
+const detect = (source, options) => detectWith(binding.parse, source, options)
+
+// The asynchronous forms reject where the synchronous ones throw, bad arguments included.
+const renderAsync = async (source, options) => renderWith(binding.render_async, svgOf, source, options)
+const renderDetailedAsync = async (source, options) => renderWith(binding.render_async, same, source, options)
+const detectAsync = async (source, options) => detectWith(binding.parse_async, source, options)
 
 function mayDraw (source) {
   return binding.may_draw(textOf('source', source))
 }
 
-module.exports = { render, renderDetailed, detect, mayDraw, MermaidError, KINDS }
+module.exports = {
+  render,
+  renderDetailed,
+  detect,
+  renderAsync,
+  renderDetailedAsync,
+  detectAsync,
+  mayDraw,
+  MermaidError,
+  KINDS
+}
 module.exports.default = module.exports
