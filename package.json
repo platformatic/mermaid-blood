@@ -29,7 +29,7 @@
     "test": "node --test"
   },
   "devDependencies": {
-    "napi-blood": "^0.3.0"
+    "napi-blood": "^0.4.0"
   },
   "napi": {
     "binaryName": "mermaid-blood",

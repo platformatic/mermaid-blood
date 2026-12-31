@@ -130,7 +130,7 @@ Everything else is refused with `ERR_MERMAID_UNSUPPORTED`: `erDiagram`, `gantt`,
 You need Node.js 22.13 or later, a C compiler, and the Blood toolchain:
 
 ```sh
-curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh --version 0.0.25
+curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh --version 0.0.26
 export PATH="$HOME/.blood/bin:$PATH"
 
 npm install
